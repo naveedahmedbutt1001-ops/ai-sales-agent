@@ -54,9 +54,15 @@ Test environment used here: Node 22, Next.js 16.5.3 production build, PostgreSQL
 * Campaign daily limits count per campaign; the per-sender cap protects the mailbox across campaigns.
 * Companies House discovery covers UK companies; elsewhere discovery relies on OpenStreetMap and web search.
 
+## Deployment state (2026-12-22)
+
+* Supabase project "Automation XXXXXX" (eu-central-1): init + hardening migrations applied; security advisor shows only the intentional is_owner() warning.
+* Hostinger: Node.js 22 site sales.tfix.solutions, built from GitHub main with auto-deploy on push. Build needs `experimental.turbopackPluginRuntimeStrategy: "workerThreads"` (Hostinger's build sandbox blocks loopback TCP).
+* Environment set by Claude: Supabase URL and anon key, APP_URL, ENCRYPTION_KEY, CRON_SECRET, JOB_BATCH_SIZE, JOB_TIME_BUDGET_MS. Owner adds secrets in hPanel: SUPABASE_SERVICE_ROLE_KEY, OWNER_EMAIL, ANTHROPIC_API_KEY, Google OAuth, optional data-source keys. Note: the Hostinger API's env replace is a full replace, so add variables in hPanel instead of re-running it.
+* Cron: every minute, `curl -H "x-cron-key: …" https://sales.tfix.solutions/api/cron`.
+
 ## Next steps
 
-1. Create the Supabase project in the other account and run the migration.
-2. Private GitHub repo → Hostinger Node.js app on a subdomain → environment variables → cron.
-3. Add Claude key, Companies House key, Google OAuth client; connect and approve one Gmail sender.
-4. Live-test each integration and record results here.
+1. Owner: add secrets in hPanel, create the owner user in Supabase Auth, disable sign-ups, set Site URL to https://sales.tfix.solutions.
+2. Google OAuth client with redirect https://sales.tfix.solutions/api/oauth/google/callback; connect and approve one Gmail sender.
+3. Live-test each integration and record results here.
