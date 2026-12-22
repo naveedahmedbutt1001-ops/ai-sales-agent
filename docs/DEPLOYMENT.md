@@ -9,7 +9,7 @@ Order: 1 Supabase → 2 GitHub → 3 Hostinger app → 4 environment variables �
 ## 1. Supabase
 
 1. Create a project (region close to you, e.g. London `eu-west-2`). Save the database password in your password manager.
-2. **SQL Editor** → New query → paste the whole of `supabase/migrations/20261221000001_init.sql` → Run. It creates every table, index, function, trigger and row-level security policy. Run it once on an empty project.
+2. **SQL Editor** → run each file in `supabase/migrations/` in name order (`…_init.sql`, then `…_hardening.sql`) once on an empty project. They create every table, index, function, trigger and row-level security policy.
 3. **Authentication → Sign In / Providers → Email**: keep Email enabled, **turn off “Allow new users to sign up”**.
 4. **Authentication → Users → Add user → Create new user**: your email (must equal `OWNER_EMAIL`) and a strong password, tick *Auto confirm*.
 5. **Authentication → URL Configuration**: Site URL = your app URL (e.g. `https://sales.example.com`).
