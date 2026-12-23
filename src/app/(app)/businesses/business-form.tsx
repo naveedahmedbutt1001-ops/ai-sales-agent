@@ -59,6 +59,9 @@ export function BusinessFormFields({ b, identities = [] }: { b?: Biz; identities
             {cal.map((g) => <option key={g.id} value={g.id} disabled={g.status !== "active"}>{g.account_email}</option>)}
           </NativeSelect>
         </Field>
+        <Field label="Also invite to every meeting" hint="Emails of people at this business who should get each booked meeting (comma or line separated). The lead and the calendar owner are always included." className="md:col-span-2">
+          <Textarea name="meeting_invitees" rows={2} placeholder="sales@countify.co.uk" defaultValue={((b?.meeting_invitees as string[]) ?? []).join(", ")} />
+        </Field>
         <Field label="Monthly AI budget (USD)" hint="Blank = only the global budget applies"><Input name="monthly_ai_budget_usd" type="number" step="0.01" min="0" defaultValue={v(b?.monthly_ai_budget_usd)} /></Field>
       </section>
       <div><SubmitButton>Save business</SubmitButton></div>

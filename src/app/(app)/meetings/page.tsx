@@ -18,7 +18,7 @@ import { approveMeetingAction, cancelMeetingAction, markMeetingCancelledAction }
 export default async function MeetingsPage() {
   await requireOwner();
   const [businesses, selected, biz] = await Promise.all([listBusinesses(), selectedBusinessId(), selectedBusiness()]);
-  let q = db().from("meetings").select("*, businesses(name)").order("start_at", { ascending: false }).limit(100);
+  let q = db().from("meetings").select("*, businesses(name, meeting_invitees)").order("start_at", { ascending: false }).limit(100);
   if (selected) q = q.eq("business_id", selected);
   const { data } = await q;
 
@@ -78,6 +78,11 @@ export default async function MeetingsPage() {
   );
 }
 
+const invitees = (m: Record<string, unknown>) => {
+  const b = (Array.isArray(m.businesses) ? m.businesses[0] : m.businesses) as { meeting_invitees?: string[] } | null;
+  return b?.meeting_invitees ?? [];
+};
+
 function MeetingTable({ rows, showBiz }: { rows: Record<string, unknown>[]; showBiz: boolean }) {
   return (
     <Table>
@@ -89,11 +94,11 @@ function MeetingTable({ rows, showBiz }: { rows: Record<string, unknown>[]; show
           <TR key={id}>
             <TD className="text-xs tabular-nums">{fmtDate(String(m.start_at), { dateStyle: "medium", timeStyle: "short" }, String(m.timezone))}<span className="block text-muted-foreground">{String(m.timezone)}</span></TD>
             <TD>{String(m.title)}{m.meet_link ? <a className="block text-xs text-primary hover:underline" href={String(m.meet_link)} target="_blank" rel="noreferrer">Meet link</a> : null}{m.html_link ? <a className="block text-xs text-primary hover:underline" href={String(m.html_link)} target="_blank" rel="noreferrer">Calendar event</a> : null}</TD>
-            <TD className="text-xs">{String(m.attendee_email)}</TD>
+            <TD className="text-xs">{String(m.attendee_email)}{invitees(m).length ? <span className="block text-muted-foreground">+ {invitees(m).join(", ")}</span> : null}</TD>
             {showBiz ? <TD>{relName(m.businesses)}</TD> : null}
             <TD><StatusBadge status={status} />{m.error ? <span className="block text-xs text-destructive">{String(m.error)}</span> : null}</TD>
             <TD className="text-right">
-              {status === "proposed" && !m.approved_at ? <ActionButton size="sm" action={approveMeetingAction.bind(null, id)} confirm={`Create this calendar event and send an invitation to ${String(m.attendee_email)}?`}>Approve & book</ActionButton> : null}
+              {status === "proposed" && !m.approved_at ? <ActionButton size="sm" action={approveMeetingAction.bind(null, id)} confirm={`Create this calendar event and send an invitation to ${[String(m.attendee_email), ...invitees(m)].join(", ")}?`}>Approve & book</ActionButton> : null}
               {status === "proposed" ? <ActionButton size="sm" variant="ghost" action={cancelMeetingAction.bind(null, id)}>Cancel</ActionButton> : null}
               {status === "booked" ? <ActionButton size="sm" variant="ghost" action={markMeetingCancelledAction.bind(null, id)} confirm="Mark as cancelled here? (Cancel the event in Google Calendar too.)">Mark cancelled</ActionButton> : null}
             </TD>

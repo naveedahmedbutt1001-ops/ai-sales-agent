@@ -70,11 +70,11 @@ describe("Outlook calendar", () => {
   it("books an event with the attendee, and falls back to no meeting link when the account cannot make one", async () => {
     let n = 0;
     mockFetch(() => (++n === 1 ? json({ error: { code: "ErrorInvalidRequest", message: "online meeting not supported" } }, 400) : json({ id: "ev1", webLink: "https://outlook.live.com/ev1", onlineMeeting: null }, 201)));
-    const r = await graph.outlookCreateEvent("i1", { summary: "Intro call", start: new Date("2026-12-28T10:00:00Z"), end: new Date("2026-12-28T10:30:00Z"), timeZone: "Asia/Karachi", attendeeEmail: "lead@example.com", requestId: "req-1" });
+    const r = await graph.outlookCreateEvent("i1", { summary: "Intro call", start: new Date("2026-12-28T10:00:00Z"), end: new Date("2026-12-28T10:30:00Z"), timeZone: "Asia/Karachi", attendeeEmail: "lead@example.com", extraAttendees: ["sales@countify.test", "lead@example.com"], requestId: "req-1" });
     expect(r).toEqual({ id: "ev1", htmlLink: "https://outlook.live.com/ev1", meetLink: null });
     const first = JSON.parse(String(calls[0].init?.body));
     const second = JSON.parse(String(calls[1].init?.body));
-    expect(first.attendees[0].emailAddress.address).toBe("lead@example.com");
+    expect(first.attendees.map((a: { emailAddress: { address: string } }) => a.emailAddress.address)).toEqual(["lead@example.com", "sales@countify.test"]);
     expect(first.start).toEqual({ dateTime: "2026-12-28T10:00:00.000", timeZone: "UTC" });
     expect(first.isOnlineMeeting).toBe(true);
     expect(second.isOnlineMeeting).toBe(false);

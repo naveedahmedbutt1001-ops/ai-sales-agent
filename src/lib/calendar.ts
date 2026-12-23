@@ -15,7 +15,7 @@ export async function freeBusy(integrationId: string, timeMin: Date, timeMax: Da
   return (await providerOf(integrationId)) === "outlook_calendar" ? outlookBusy(integrationId, timeMin, timeMax) : googleFreeBusy(integrationId, timeMin, timeMax, timeZone);
 }
 
-export async function createEvent(integrationId: string, ev: { summary: string; description?: string; start: Date; end: Date; timeZone: string; attendeeEmail: string; requestId: string }) {
+export async function createEvent(integrationId: string, ev: { summary: string; description?: string; start: Date; end: Date; timeZone: string; attendeeEmail: string; extraAttendees?: string[]; requestId: string }) {
   if ((await providerOf(integrationId)) === "outlook_calendar") return outlookCreateEvent(integrationId, ev);
   const g = await googleCreateEvent(integrationId, ev);
   return { id: g.id, htmlLink: g.htmlLink, meetLink: g.hangoutLink ?? g.conferenceData?.entryPoints?.[0]?.uri ?? null };

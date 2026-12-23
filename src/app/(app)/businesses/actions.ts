@@ -62,7 +62,16 @@ function parseForm(fd: FormData) {
     monthly_ai_budget_usd: budget ? Number(budget) : null,
     default_sender_integration_id: str(fd.get("default_sender_integration_id")),
     calendar_integration_id: str(fd.get("calendar_integration_id")),
+    meeting_invitees: invitees(fd.get("meeting_invitees")),
   };
+}
+
+function invitees(v: FormDataEntryValue | null): string[] {
+  const list = [...new Set(String(v ?? "").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  const bad = list.filter((e) => !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e));
+  if (bad.length) throw new Error(`Not a valid email: ${bad.join(", ")}`);
+  if (list.length > 10) throw new Error("At most 10 people can be invited to every meeting");
+  return list;
 }
 
 async function uniqueSlug(name: string, exceptId?: string) {

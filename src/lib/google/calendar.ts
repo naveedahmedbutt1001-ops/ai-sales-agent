@@ -46,7 +46,7 @@ export function suggestSlots(opts: {
 }
 
 export async function createEvent(integrationId: string, ev: {
-  summary: string; description?: string; start: Date; end: Date; timeZone: string; attendeeEmail: string; requestId: string;
+  summary: string; description?: string; start: Date; end: Date; timeZone: string; attendeeEmail: string; extraAttendees?: string[]; requestId: string;
 }) {
   return googleFetch<{ id: string; htmlLink: string; hangoutLink?: string; conferenceData?: { entryPoints?: { uri: string }[] } }>(
     integrationId,
@@ -59,7 +59,7 @@ export async function createEvent(integrationId: string, ev: {
         description: ev.description,
         start: { dateTime: ev.start.toISOString(), timeZone: ev.timeZone },
         end: { dateTime: ev.end.toISOString(), timeZone: ev.timeZone },
-        attendees: [{ email: ev.attendeeEmail }],
+        attendees: [...new Set([ev.attendeeEmail, ...(ev.extraAttendees ?? [])])].map((email) => ({ email })),
         conferenceData: { createRequest: { requestId: ev.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } },
       }),
     },

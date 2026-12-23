@@ -123,13 +123,13 @@ export async function outlookBusy(integrationId: string, timeMin: Date, timeMax:
 }
 
 /** Creates the event and sends the invitation to the attendee (Graph does this for events with attendees). */
-export async function outlookCreateEvent(integrationId: string, ev: { summary: string; description?: string; start: Date; end: Date; timeZone: string; attendeeEmail: string; requestId: string }) {
+export async function outlookCreateEvent(integrationId: string, ev: { summary: string; description?: string; start: Date; end: Date; timeZone: string; attendeeEmail: string; extraAttendees?: string[]; requestId: string }) {
   const body = {
     subject: ev.summary,
     body: { contentType: "text", content: ev.description ?? "" },
     start: { dateTime: ev.start.toISOString().replace("Z", ""), timeZone: "UTC" },
     end: { dateTime: ev.end.toISOString().replace("Z", ""), timeZone: "UTC" },
-    attendees: [{ emailAddress: { address: ev.attendeeEmail }, type: "required" }],
+    attendees: [...new Set([ev.attendeeEmail, ...(ev.extraAttendees ?? [])])].map((address) => ({ emailAddress: { address }, type: "required" })),
     transactionId: ev.requestId,
     isOnlineMeeting: true,
   };

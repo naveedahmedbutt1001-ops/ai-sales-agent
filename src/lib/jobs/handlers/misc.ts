@@ -12,10 +12,11 @@ export async function bookMeeting(job: Job): Promise<JobOutcome> {
   if (m.status === "booked") return { kind: "done", result: { already: true } };
   if (!m.approved_at) return { kind: "done", result: { skipped: "not approved" } };
   if (!m.calendar_integration_id) throw new Error("No calendar connected for this business");
+  const biz = (await db().from("businesses").select("meeting_invitees").eq("id", m.business_id).single()).data;
   try {
     const ev = await createEvent(m.calendar_integration_id, {
       summary: m.title, description: m.description ?? undefined, start: new Date(m.start_at), end: new Date(m.end_at),
-      timeZone: m.timezone, attendeeEmail: m.attendee_email, requestId: randomUUID(),
+      timeZone: m.timezone, attendeeEmail: m.attendee_email, extraAttendees: (biz?.meeting_invitees as string[] | null) ?? [], requestId: randomUUID(),
     });
     const meet = ev.meetLink;
     await db().from("meetings").update({ status: "booked", google_event_id: ev.id, html_link: ev.htmlLink, meet_link: meet, error: null }).eq("id", m.id);
