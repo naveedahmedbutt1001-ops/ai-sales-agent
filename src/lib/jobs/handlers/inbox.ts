@@ -7,7 +7,7 @@ import { runStructured } from "@/lib/ai/claude";
 import { REPLY_CLASSIFIER_SYSTEM, REPLY_DRAFTER_SYSTEM } from "@/lib/ai/prompts";
 import { ReplyClassificationSchema, ReplyDraftSchema, type ReplyCategory } from "@/lib/ai/schemas";
 import { businessProfileText } from "@/lib/jobs/handlers/business";
-import { freeBusy, suggestSlots } from "@/lib/calendar";
+import { slotsForBusiness } from "@/lib/meetings";
 import { logActivity } from "@/lib/activity";
 import { fetchNewMail, type InboundMail } from "@/lib/email/mailbox";
 
@@ -220,19 +220,15 @@ async function draftReply(
 ): Promise<string | null> {
   const b = must(await db().from("businesses").select("*").eq("id", businessId).single(), "business");
   const knowledge = (await db().from("business_knowledge").select("kind, title, content").eq("business_id", businessId).limit(25)).data ?? [];
-  let slotsText = "No calendar connected.";
+  let slotsText = "No times offered.";
   if (category === "meeting_requested" || category === "interested") {
-    if (b.calendar_integration_id) {
-      try {
-        const now = new Date();
-        const busy = await freeBusy(b.calendar_integration_id, now, new Date(now.getTime() + 7 * 86400_000), b.timezone);
-        const slots = suggestSlots({ busy, from: now, days: 7, timeZone: b.timezone, durationMinutes: 30, max: 4 });
-        slotsText = slots.length
-          ? slots.map((s) => new Intl.DateTimeFormat("en-GB", { timeZone: b.timezone, weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(s.start) + ` (${b.timezone})`).join("\n")
-          : "No free slots in the next 7 days.";
-      } catch (e) {
-        slotsText = `Calendar unavailable: ${e instanceof Error ? e.message.slice(0, 100) : ""}`;
-      }
+    try {
+      const { slots, note } = await slotsForBusiness(businessId, 4);
+      slotsText = slots.length
+        ? slots.map((s) => new Intl.DateTimeFormat("en-GB", { timeZone: b.timezone, weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(s.start) + ` (${b.timezone})`).join("\n")
+        : note ?? "No free slots in the available hours.";
+    } catch (e) {
+      slotsText = `Availability unavailable: ${e instanceof Error ? e.message.slice(0, 100) : ""}`;
     }
   }
   const transcript = history.map((h) => `--- ${h.direction === "outbound" ? "WE SENT" : "THEY REPLIED"} ---\nSubject: ${h.subject}\n${stripQuoted(h.body_text ?? "").slice(0, 3000)}`).join("\n\n");

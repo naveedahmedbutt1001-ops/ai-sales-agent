@@ -10,14 +10,16 @@ import { ActionButton, ActionForm } from "@/components/app/action-form";
 import { SubmitButton } from "@/components/app/submit-button";
 import { BusinessPicker } from "@/components/app/business-picker";
 import { JobStatus } from "@/components/app/job-status";
-import { freeBusy, suggestSlots } from "@/lib/calendar";
+import { slotsForBusiness } from "@/lib/meetings";
+import { getSettings } from "@/lib/settings";
 import { fmtDate, relName } from "@/lib/utils";
 import { proposeMeetingAction } from "../inbox/actions";
 import { approveMeetingAction, cancelMeetingAction, markMeetingCancelledAction } from "./actions";
 
 export default async function MeetingsPage() {
   await requireOwner();
-  const [businesses, selected, biz] = await Promise.all([listBusinesses(), selectedBusinessId(), selectedBusiness()]);
+  const [businesses, selected, biz, settings] = await Promise.all([listBusinesses(), selectedBusinessId(), selectedBusiness(), getSettings()]);
+  const ownerEmail = settings.meeting_owner_email;
   let q = db().from("meetings").select("*, businesses(name, meeting_invitees)").order("start_at", { ascending: false }).limit(100);
   if (selected) q = q.eq("business_id", selected);
   const { data } = await q;
@@ -27,17 +29,13 @@ export default async function MeetingsPage() {
   let slotNote: string | null = null;
   let tz = "Europe/London";
   if (biz) {
-    const b = (await db().from("businesses").select("calendar_integration_id, timezone").eq("id", biz.id).single()).data;
-    tz = b?.timezone ?? tz;
-    if (!b?.calendar_integration_id) slotNote = "No calendar connected for this business. Connect Google or Outlook Calendar on the Integrations page to see free slots and book meetings.";
-    else {
-      try {
-        const now = new Date();
-        const busy = await freeBusy(b.calendar_integration_id, now, new Date(now.getTime() + 7 * 86400_000), tz);
-        slots = suggestSlots({ busy, from: now, days: 7, timeZone: tz, durationMinutes: 30, max: 8 });
-      } catch (e) {
-        slotNote = `Could not read the calendar: ${e instanceof Error ? e.message : String(e)}`;
-      }
+    try {
+      const r = await slotsForBusiness(biz.id, 8);
+      slots = r.slots;
+      tz = r.timeZone;
+      slotNote = r.note ?? (r.slots.length ? null : "No free slots in this business's available hours. Change them on the business's Profile.");
+    } catch (e) {
+      slotNote = `Could not work out free times: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
   const upcoming = (data ?? []).filter((m) => new Date(m.end_at) >= new Date() && m.status !== "cancelled");
@@ -45,17 +43,17 @@ export default async function MeetingsPage() {
 
   return (
     <>
-      <PageHeader title="Meetings" description="Meetings are proposed from replies or by you, and only booked in your calendar (Google or Outlook) after you approve them. Booking sends the invitation to the attendee." />
+      <PageHeader title="Meetings" description="Meetings are proposed from replies or by you, and only booked after you approve them. Approving emails a calendar invite from the business's mailbox (or creates the event in a connected calendar, if the business uses one)." />
       <div className="mb-4"><JobStatus businessId={selected} types={["meeting.book"]} limit={3} /></div>
       <div className="mb-4 grid gap-4 lg:grid-cols-[1fr_380px]">
         <Card>
           <CardHeader><CardTitle>Upcoming & proposed</CardTitle></CardHeader>
           <CardContent>
-            {!upcoming.length ? <EmptyState title="No upcoming meetings" /> : <MeetingTable rows={upcoming} showBiz={!selected} />}
+            {!upcoming.length ? <EmptyState title="No upcoming meetings" /> : <MeetingTable rows={upcoming} showBiz={!selected} ownerEmail={ownerEmail} />}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>Propose a meeting</CardTitle><CardDescription>{biz ? `Free 30-minute slots in ${biz.name}'s calendar (${tz}):` : "Select a business at the top to see free calendar slots."}</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Propose a meeting</CardTitle><CardDescription>{biz ? `Free slots in ${biz.name}'s available hours (${tz}):` : "Select a business at the top to see its free slots."}</CardDescription></CardHeader>
           <CardContent className="grid gap-3">
             {slotNote ? <Notice tone="warning">{slotNote}</Notice> : null}
             {slots.length ? <ul className="grid gap-1 text-sm">{slots.map((s) => <li key={s.start.toISOString()} className="tabular-nums">{fmtDate(s.start, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }, tz)}</li>)}</ul> : null}
@@ -72,7 +70,7 @@ export default async function MeetingsPage() {
       </div>
       <Card>
         <CardHeader><CardTitle>Past & cancelled</CardTitle></CardHeader>
-        <CardContent>{!past.length ? <p className="text-sm text-muted-foreground">None.</p> : <MeetingTable rows={past} showBiz={!selected} />}</CardContent>
+        <CardContent>{!past.length ? <p className="text-sm text-muted-foreground">None.</p> : <MeetingTable rows={past} showBiz={!selected} ownerEmail={ownerEmail} />}</CardContent>
       </Card>
     </>
   );
@@ -83,7 +81,7 @@ const invitees = (m: Record<string, unknown>) => {
   return b?.meeting_invitees ?? [];
 };
 
-function MeetingTable({ rows, showBiz }: { rows: Record<string, unknown>[]; showBiz: boolean }) {
+function MeetingTable({ rows, showBiz, ownerEmail }: { rows: Record<string, unknown>[]; showBiz: boolean; ownerEmail: string | null }) {
   return (
     <Table>
       <THead><TR><TH>When</TH><TH>Title</TH><TH>Attendee</TH>{showBiz ? <TH>Business</TH> : null}<TH>Status</TH><TH /></TR></THead>
@@ -98,9 +96,10 @@ function MeetingTable({ rows, showBiz }: { rows: Record<string, unknown>[]; show
             {showBiz ? <TD>{relName(m.businesses)}</TD> : null}
             <TD><StatusBadge status={status} />{m.error ? <span className="block text-xs text-destructive">{String(m.error)}</span> : null}</TD>
             <TD className="text-right">
-              {status === "proposed" && !m.approved_at ? <ActionButton size="sm" action={approveMeetingAction.bind(null, id)} confirm={`Create this calendar event and send an invitation to ${[String(m.attendee_email), ...invitees(m)].join(", ")}?`}>Approve & book</ActionButton> : null}
+              {status === "proposed" && !m.approved_at ? <ActionButton size="sm" action={approveMeetingAction.bind(null, id)} confirm={`Book this meeting and send the calendar invite to ${[String(m.attendee_email), ...invitees(m), ...(ownerEmail ? [ownerEmail] : [])].join(", ")}?`}>Approve & book</ActionButton> : null}
               {status === "proposed" ? <ActionButton size="sm" variant="ghost" action={cancelMeetingAction.bind(null, id)}>Cancel</ActionButton> : null}
-              {status === "booked" ? <ActionButton size="sm" variant="ghost" action={markMeetingCancelledAction.bind(null, id)} confirm="Mark as cancelled here? (Cancel the event in Google Calendar too.)">Mark cancelled</ActionButton> : null}
+              {status === "booked" && m.booking_method === "email_invite" ? <ActionButton size="sm" variant="ghost" action={cancelMeetingAction.bind(null, id)} confirm={`Cancel this meeting and email the cancellation to ${[String(m.attendee_email), ...invitees(m), ...(ownerEmail ? [ownerEmail] : [])].join(", ")}?`}>Cancel & notify</ActionButton> : null}
+              {status === "booked" && m.booking_method !== "email_invite" ? <ActionButton size="sm" variant="ghost" action={markMeetingCancelledAction.bind(null, id)} confirm="Mark as cancelled here? (Cancel the event in your calendar too.)">Mark cancelled</ActionButton> : null}
             </TD>
           </TR>
         );

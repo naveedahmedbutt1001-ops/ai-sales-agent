@@ -1,5 +1,6 @@
 "use server";
 import { act, type ActionResult } from "@/lib/action";
+import { normalizeAvailability } from "@/lib/availability";
 import { revalidatePath } from "next/cache";
 import { requireOwner } from "@/lib/auth";
 import { db, must } from "@/lib/supabase/admin";
@@ -96,14 +97,14 @@ export async function proposeMeetingAction(fd: FormData): Promise<ActionResult> 
     await requireOwner();
     const businessId = fstr(fd, "business_id");
     if (!businessId) throw new Error("Business is required");
-    const b = must(await db().from("businesses").select("timezone, calendar_integration_id, name").eq("id", businessId).single(), "business");
+    const b = must(await db().from("businesses").select("timezone, calendar_integration_id, name, availability").eq("id", businessId).single(), "business");
     const start = fstr(fd, "start");
     const attendee = fstr(fd, "attendee_email");
     if (!start || !attendee) throw new Error("Start time and attendee email are required");
     const tz = fstr(fd, "timezone") ?? b.timezone;
     const startAt = /Z$|[+-]\d{2}:\d{2}$/.test(start) ? new Date(start) : zonedToUtc(start, tz);
     if (Number.isNaN(startAt.getTime()) || startAt.getTime() < Date.now()) throw new Error("Choose a time in the future");
-    const dur = Math.max(10, Math.min(240, fnum(fd, "duration", 30)));
+    const dur = Math.max(10, Math.min(240, fnum(fd, "duration", normalizeAvailability(b.availability).duration)));
     const m = must(await db().from("meetings").insert({
       business_id: businessId, lead_id: fstr(fd, "lead_id"), campaign_id: fstr(fd, "campaign_id"), reply_id: fstr(fd, "reply_id"),
       title: fstr(fd, "title") ?? `${b.name} intro call`, description: fstr(fd, "description"),
@@ -112,6 +113,6 @@ export async function proposeMeetingAction(fd: FormData): Promise<ActionResult> 
     }).select("id").single(), "propose meeting");
     await logActivity({ businessId, actor: "owner", action: "meeting.proposed", entityType: "meeting", entityId: m.id });
     revalidatePath("/meetings");
-    return "Meeting proposed. Approve it on the Meetings page to create the calendar event.";
+    return "Meeting proposed. Approve it on the Meetings page to send the invite.";
   });
 }

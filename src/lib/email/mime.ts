@@ -69,3 +69,26 @@ export function composeBody(opts: {
   if (footer.length) parts.push(`--\n${footer.join("\n")}`);
   return parts.join("\n\n");
 }
+
+/** Meeting invite: plain text plus a text/calendar part, which mail apps show as an invitation with Accept/Decline. */
+export function buildInviteMime(m: { from: string; fromName?: string | null; to: string; cc: string[]; subject: string; text: string; ics: string; method: "REQUEST" | "CANCEL" }) {
+  for (const v of [m.from, m.to, m.subject, m.fromName ?? "", ...m.cc]) {
+    if (/[\r\n]/.test(v)) throw new Error("Header injection attempt blocked");
+  }
+  const domain = m.from.split("@")[1] ?? "localhost";
+  const messageId = `<${randomUUID()}@${domain}>`;
+  const boundary = `b_${randomUUID().replace(/-/g, "")}`;
+  const b64 = (s: string) => Buffer.from(s.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
+  const headers = [
+    `From: ${formatAddress(m.from, m.fromName)}`, `To: ${m.to}`, ...(m.cc.length ? [`Cc: ${m.cc.join(", ")}`] : []),
+    `Subject: ${encodeHeader(m.subject)}`, `Message-ID: ${messageId}`, `Date: ${new Date().toUTCString()}`, "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+  ];
+  const body = [
+    `--${boundary}`, 'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", b64(m.text),
+    `--${boundary}`, `Content-Type: text/calendar; charset="UTF-8"; method=${m.method}`, "Content-Transfer-Encoding: base64", "", b64(m.ics),
+    `--${boundary}--`, "",
+  ];
+  const raw = `${headers.join("\r\n")}\r\n\r\n${body.join("\r\n")}`;
+  return { raw: Buffer.from(raw, "utf8").toString("base64url"), messageId };
+}

@@ -75,6 +75,9 @@ export default async function SettingsPage() {
                 <Field label="Reuse crawled pages for (days)"><Input name="crawl_cache_days" type="number" min={1} defaultValue={s.crawl_cache_days} /></Field>
                 <Field label="Default time zone"><Input name="default_timezone" defaultValue={s.default_timezone} /></Field>
               </div>
+              <Field label="Your meeting email" hint="Invited to every meeting for every business, so it lands in your own calendar (e.g. your Outlook address).">
+                <Input name="meeting_owner_email" type="email" placeholder="you@company.com" defaultValue={s.meeting_owner_email ?? ""} className="max-w-sm" />
+              </Field>
               <SubmitButton className="w-fit">Save</SubmitButton>
             </ActionForm>
           </CardContent>

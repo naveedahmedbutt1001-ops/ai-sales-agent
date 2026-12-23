@@ -4,6 +4,7 @@ import { db, must } from "@/lib/supabase/admin";
 import type { Job } from "@/lib/jobs/queue";
 import type { JobOutcome } from "@/lib/jobs/runner";
 import { createEvent } from "@/lib/calendar";
+import { emailInvite } from "@/lib/meetings";
 import { logActivity } from "@/lib/activity";
 
 /** meeting.book — runs only for meetings the owner approved. */
@@ -11,6 +12,18 @@ export async function bookMeeting(job: Job): Promise<JobOutcome> {
   const m = must(await db().from("meetings").select("*").eq("id", String(job.payload.meeting_id)).single(), "meeting");
   if (m.status === "booked") return { kind: "done", result: { already: true } };
   if (!m.approved_at) return { kind: "done", result: { skipped: "not approved" } };
+  if (m.booking_method === "email_invite") {
+    try {
+      const sent = await emailInvite(m.id, "REQUEST");
+      await db().from("meetings").update({ status: "booked", ics_uid: sent.uid, ics_sequence: sent.sequence, invite_message_id: sent.messageId, sender_integration_id: sent.senderId, error: null }).eq("id", m.id);
+      if (m.lead_id) await db().from("leads").update({ status: "meeting" }).eq("id", m.lead_id);
+      await logActivity({ businessId: m.business_id, actor: "system", action: "meeting.invite_sent", entityType: "meeting", entityId: m.id, details: { start: m.start_at, to: sent.recipients } });
+      return { kind: "done", result: { invited: sent.recipients } };
+    } catch (e) {
+      await db().from("meetings").update({ error: e instanceof Error ? e.message : String(e) }).eq("id", m.id);
+      throw e;
+    }
+  }
   if (!m.calendar_integration_id) throw new Error("No calendar connected for this business");
   const biz = (await db().from("businesses").select("meeting_invitees").eq("id", m.business_id).single()).data;
   try {

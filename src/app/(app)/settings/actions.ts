@@ -25,6 +25,8 @@ export async function saveAiSettingsAction(fd: FormData): Promise<ActionResult> 
     }));
     let tz = fstr(fd, "default_timezone") ?? "Europe/London";
     try { new Intl.DateTimeFormat("en-GB", { timeZone: tz }); } catch { throw new Error(`Unknown time zone ${tz}`); }
+    const owner = fstr(fd, "meeting_owner_email")?.toLowerCase() ?? null;
+    if (owner && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(owner)) throw new Error(`Not a valid email: ${owner}`);
     must(await db().from("application_settings").update({
       models, task_tiers,
       max_output_tokens: Math.max(256, Math.min(64000, fnum(fd, "max_output_tokens", 8000))),
@@ -32,6 +34,7 @@ export async function saveAiSettingsAction(fd: FormData): Promise<ActionResult> 
       research_cache_days: Math.max(1, Math.min(365, fnum(fd, "research_cache_days", 30))),
       crawl_cache_days: Math.max(1, Math.min(365, fnum(fd, "crawl_cache_days", 14))),
       default_timezone: (tz = tz),
+      meeting_owner_email: owner,
     }).eq("id", 1).select("id").single(), "save settings");
     await logActivity({ actor: "owner", action: "settings.ai_updated", details: { models } });
     revalidatePath("/settings");

@@ -1,5 +1,6 @@
 "use server";
 import { act, type ActionResult } from "@/lib/action";
+import { normalizeAvailability } from "@/lib/availability";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -63,7 +64,20 @@ function parseForm(fd: FormData) {
     default_sender_integration_id: str(fd.get("default_sender_integration_id")),
     calendar_integration_id: str(fd.get("calendar_integration_id")),
     meeting_invitees: invitees(fd.get("meeting_invitees")),
+    booking_mode: fd.get("booking_mode") === "calendar" ? "calendar" : "email_invite",
+    availability: availabilityFrom(fd),
   };
+}
+
+function availabilityFrom(fd: FormData) {
+  const days = fd.getAll("avail_days").map(Number);
+  if (!days.length) throw new Error("Pick at least one day available for meetings");
+  const start = String(fd.get("avail_start") ?? "09:00"), end = String(fd.get("avail_end") ?? "17:00");
+  if (!/^\d{2}:\d{2}/.test(start) || !/^\d{2}:\d{2}/.test(end) || end.slice(0, 5) <= start.slice(0, 5)) throw new Error("Meeting hours: 'Until' must be later than 'From'");
+  return normalizeAvailability({
+    days, start: start.slice(0, 5), end: end.slice(0, 5),
+    duration: Number(fd.get("avail_duration") ?? 30), min_notice_hours: Number(fd.get("avail_notice") ?? 4), horizon_days: Number(fd.get("avail_horizon") ?? 14),
+  });
 }
 
 function invitees(v: FormDataEntryValue | null): string[] {

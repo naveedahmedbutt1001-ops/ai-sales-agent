@@ -15,6 +15,8 @@ export type AppSettings = {
   crawl_cache_days: number;
   default_timezone: string;
   global_emergency_stop: boolean;
+  /** Your own address: invited to every meeting for every business. */
+  meeting_owner_email: string | null;
 };
 
 export async function getSettings(): Promise<AppSettings> {

@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "test:db": "psql \"$TEST_DATABASE_URL\" -v ON_ERROR_STOP=1 -q -f supabase/tests/local_supabase_stub.sql -f supabase/migrations/20261221000001_init.sql -f supabase/migrations/20261222000001_hardening.sql -f supabase/migrations/20261222000002_api_role_grants.sql -f supabase/migrations/20261223000001_mailbox_sender.sql -f supabase/migrations/20261223000002_meeting_invitees.sql -f supabase/tests/db_integrity_test.sql"
+    "test:db": "psql \"$TEST_DATABASE_URL\" -v ON_ERROR_STOP=1 -q -f supabase/tests/local_supabase_stub.sql -f supabase/migrations/20261221000001_init.sql -f supabase/migrations/20261222000001_hardening.sql -f supabase/migrations/20261222000002_api_role_grants.sql -f supabase/migrations/20261223000001_mailbox_sender.sql -f supabase/migrations/20261223000002_meeting_invitees.sql -f supabase/migrations/20261223000003_availability_booking.sql -f supabase/tests/db_integrity_test.sql"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
