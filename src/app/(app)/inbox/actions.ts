@@ -9,6 +9,7 @@ import { getSettings } from "@/lib/settings";
 import { fnum, fstr } from "@/lib/form";
 import { REPLY_CATEGORIES } from "@/lib/ai/schemas";
 import { zonedToUtc } from "@/lib/utils";
+import { SENDER_PROVIDERS } from "@/lib/senders";
 
 /** Owner approves an AI-drafted (or hand-edited) reply; it is sent by the background worker. */
 export async function approveAndSendReplyAction(messageId: string, fd: FormData): Promise<ActionResult> {
@@ -82,8 +83,8 @@ export async function archiveReplyAction(replyId: string): Promise<ActionResult>
 export async function syncInboxNowAction(): Promise<ActionResult> {
   return act(async () => {
     await requireOwner();
-    const ints = (await db().from("integrations").select("id, business_id").eq("provider", "gmail").eq("status", "active")).data ?? [];
-    if (!ints.length) throw new Error("No active Gmail account connected");
+    const ints = (await db().from("integrations").select("id, business_id").in("provider", [...SENDER_PROVIDERS]).eq("status", "active")).data ?? [];
+    if (!ints.length) throw new Error("No active sender mailbox connected");
     for (const i of ints) await enqueue({ type: "inbox.sync", businessId: i.business_id, payload: { integration_id: i.id }, idempotencyKey: `sync:${i.id}:${Math.floor(Date.now() / 60_000)}`, priority: 9 });
     return `Inbox sync queued for ${ints.length} mailbox(es)`;
   });

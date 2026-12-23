@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { fmtDate, fmtNum, pct, nowMs } from "@/lib/utils";
+import { SENDER_PROVIDERS } from "@/lib/senders";
 
 export default async function DashboardPage() {
   await requireOwner();
@@ -25,9 +26,9 @@ export default async function DashboardPage() {
     sc(db().from("campaigns").select("id", head).eq("status", "awaiting_approval")),
     sc(db().from("meetings").select("id", head).eq("status", "proposed")),
     sc(db().from("background_jobs").select("id", head).eq("status", "failed").gte("created_at", new Date(nowMs() - 7 * 86400_000).toISOString())),
-    db().from("integrations").select("id", head).eq("provider", "gmail").eq("status", "pending_approval"),
+    db().from("integrations").select("id", head).in("provider", [...SENDER_PROVIDERS]).eq("status", "pending_approval"),
     db().from("integrations").select("id", head).eq("provider", "google_calendar").eq("status", "active"),
-    db().from("integrations").select("id", head).eq("provider", "gmail").eq("status", "active"),
+    db().from("integrations").select("id", head).in("provider", [...SENDER_PROVIDERS]).eq("status", "active"),
     db().from("application_settings").select("last_cron_at").eq("id", 1).single(),
     sc(db().from("activity_logs").select("id, actor, action, entity_type, created_at, business_id").order("created_at", { ascending: false }).limit(12)),
     sc(db().from("campaigns").select("id, name, status, business_id").in("status", ["active", "ready", "paused", "researching", "awaiting_approval"]).order("updated_at", { ascending: false }).limit(8)),
@@ -40,14 +41,14 @@ export default async function DashboardPage() {
     { done: Boolean(cronOk), label: "Scheduled processor running (Hostinger cron every minute)", href: "/jobs" },
     { done: (icps.count ?? 0) > 0, label: "Approve an ideal customer profile", href: "/icp" },
     { done: t.leads > 0 || (await db().from("leads").select("id", head)).count! > 0, label: "Discover companies or import a CSV", href: "/discovery" },
-    { done: (gmail.count ?? 0) > 0, label: "Connect and approve a Gmail sender", href: "/integrations" },
+    { done: (gmail.count ?? 0) > 0, label: "Connect and approve a sender mailbox", href: "/integrations" },
     { done: (calendars.count ?? 0) > 0, label: "Connect Google Calendar (optional, for booking)", href: "/integrations" },
   ];
   const todo = [
     { n: replies.count ?? 0, label: "replies need your attention", href: "/inbox" },
     { n: awaiting.count ?? 0, label: "campaigns awaiting your approval", href: "/campaigns" },
     { n: proposed.count ?? 0, label: "meetings waiting for approval", href: "/meetings" },
-    { n: pendingSenders.count ?? 0, label: "Gmail senders waiting for approval", href: "/integrations" },
+    { n: pendingSenders.count ?? 0, label: "Senders waiting for approval", href: "/integrations" },
     { n: failedJobs.count ?? 0, label: "background jobs failed this week", href: "/jobs?status=failed" },
   ].filter((x) => x.n > 0);
   const bizName = new Map(businesses.map((b) => [b.id, b.name]));

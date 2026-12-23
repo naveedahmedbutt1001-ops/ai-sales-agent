@@ -8,13 +8,14 @@ import { SubmitButton } from "@/components/app/submit-button";
 import { BusinessPicker } from "@/components/app/business-picker";
 import { CampaignFields } from "../campaign-fields";
 import { createCampaignAction } from "../actions";
+import { SENDER_PROVIDERS } from "@/lib/senders";
 
 export default async function NewCampaignPage() {
   await requireOwner();
   const [businesses, selected] = await Promise.all([listBusinesses(), selectedBusinessId()]);
   let segQ = db().from("icp_segments").select("id, name").eq("status", "approved");
   if (selected) segQ = segQ.eq("business_id", selected);
-  let sQ = db().from("integrations").select("id, account_email, status, daily_send_cap").eq("provider", "gmail").neq("status", "disabled");
+  let sQ = db().from("integrations").select("id, account_email, status, daily_send_cap").in("provider", [...SENDER_PROVIDERS]).neq("status", "disabled");
   if (selected) sQ = sQ.or(`business_id.is.null,business_id.eq.${selected}`);
   const [segments, senders] = await Promise.all([segQ, sQ]);
   return (

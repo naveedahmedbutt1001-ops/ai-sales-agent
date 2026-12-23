@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Hostinger runs `next start` on a standard Node.js server.
   poweredByHeader: false,
-  serverExternalPackages: ["cheerio"],
+  serverExternalPackages: ["cheerio", "nodemailer", "imapflow", "mailparser"],
   experimental: {
     // Hostinger's build sandbox blocks loopback TCP, so run loaders in worker threads.
     turbopackPluginRuntimeStrategy: "workerThreads",

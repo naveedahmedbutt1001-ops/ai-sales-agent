@@ -25,7 +25,7 @@ export default async function BusinessPage({ params }: PageProps<"/businesses/[i
   if (!res.data) notFound();
   const b = res.data;
   const [identities, reports, competitors, knowledge] = await Promise.all([
-    db().from("integrations").select("id, account_email, status, provider").in("provider", ["gmail", "google_calendar"]),
+    db().from("integrations").select("id, account_email, status, provider").in("provider", ["gmail", "mailbox", "google_calendar"]),
     db().from("research_reports").select("*").eq("business_id", id).eq("report_type", "business_intelligence").order("created_at", { ascending: false }).limit(1),
     db().from("competitors").select("*").eq("business_id", id).order("name"),
     db().from("business_knowledge").select("*").eq("business_id", id).order("created_at", { ascending: false }),

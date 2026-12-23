@@ -9,6 +9,7 @@ import { slugify } from "@/lib/normalize";
 import { logActivity } from "@/lib/activity";
 import { enqueue } from "@/lib/jobs/queue";
 import { selectBusinessAction } from "@/app/(app)/actions";
+import { isSenderProvider } from "@/lib/senders";
 
 const lines = (v: FormDataEntryValue | null) =>
   String(v ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
@@ -98,10 +99,10 @@ export async function updateBusinessAction(id: string, fd: FormData): Promise<Ac
     const data = parseForm(fd);
     const current = await db().from("businesses").select("default_sender_integration_id").eq("id", id).single();
     if (current.error) throw new Error(current.error.message);
-    // Only approved (active) Gmail identities can become a business's default sender.
+    // Only approved (active) sender identities can become a business's default sender.
     if (data.default_sender_integration_id && data.default_sender_integration_id !== current.data.default_sender_integration_id) {
       const integ = await db().from("integrations").select("status, provider").eq("id", data.default_sender_integration_id).single();
-      if (integ.error || integ.data.provider !== "gmail" || integ.data.status !== "active") {
+      if (integ.error || !isSenderProvider(integ.data.provider) || integ.data.status !== "active") {
         throw new Error("That sender identity is not approved yet. Approve it in Integrations first.");
       }
     }

@@ -4,6 +4,8 @@ import { enqueue, type Job } from "@/lib/jobs/queue";
 import type { JobOutcome } from "@/lib/jobs/runner";
 import { buildMime, composeBody } from "@/lib/email/mime";
 import { sendRaw } from "@/lib/google/gmail";
+import { sendViaMailbox } from "@/lib/email/mailbox";
+import { effectiveDailyCap, pickSender } from "@/lib/email/caps";
 import { createSignedToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { getSettings } from "@/lib/settings";
@@ -69,18 +71,24 @@ export async function scheduleDueSends(now = new Date()) {
     }
     if (!inSendWindow(c, now)) continue;
     if (!c.sender_integration_id) continue;
-    const sender = await db().from("integrations").select("status, daily_send_cap").eq("id", c.sender_integration_id).single();
-    if (sender.data?.status !== "active") continue;
+    // Sender pool: the main sender plus any extra mailboxes. Each has its own (warm-up aware) daily cap.
+    const poolIds = [...new Set([c.sender_integration_id as string, ...((c.sender_pool as string[] | null) ?? [])])];
+    const senders = (await db().from("integrations").select("id, status, daily_send_cap, config").in("id", poolIds)).data ?? [];
+    const room = new Map<string, { left: number; cap: number }>();
+    for (const sd of senders) {
+      if (sd.status !== "active") continue;
+      const sent = await db().rpc("sent_count_since", { p_integration_id: sd.id, p_since: new Date(now.getTime() - 86400_000).toISOString() });
+      const cap = effectiveDailyCap(sd, now);
+      room.set(sd.id, { left: cap - (sent.data ?? 0), cap });
+    }
+    if (room.size === 0) continue;
     const midnight = localMidnightUtc(now, c.timezone);
-    const [campSent, senderSent] = await Promise.all([
-      db().rpc("campaign_sent_since", { p_campaign_id: c.id, p_since: midnight.toISOString() }),
-      db().rpc("sent_count_since", { p_integration_id: c.sender_integration_id, p_since: new Date(now.getTime() - 86400_000).toISOString() }),
-    ]);
+    const campSent = await db().rpc("campaign_sent_since", { p_campaign_id: c.id, p_since: midnight.toISOString() });
     const limit = Math.min(c.daily_send_limit, c.approved_daily_send_limit ?? c.daily_send_limit);
-    const remaining = Math.min(limit - (campSent.data ?? 0), (sender.data.daily_send_cap ?? 30) - (senderSent.data ?? 0), MAX_PER_TICK_PER_CAMPAIGN);
+    const remaining = Math.min(limit - (campSent.data ?? 0), [...room.values()].reduce((a, b) => a + Math.max(0, b.left), 0), MAX_PER_TICK_PER_CAMPAIGN * room.size);
     if (remaining <= 0) continue;
 
-    const due = await db().from("campaign_leads").select("id, current_step").eq("campaign_id", c.id).eq("status", "active").eq("hold", false)
+    const due = await db().from("campaign_leads").select("id, current_step, sender_integration_id").eq("campaign_id", c.id).eq("status", "active").eq("hold", false)
       .lte("next_send_at", now.toISOString()).order("next_send_at").limit(remaining * 3);
     let forCampaign = 0;
     for (const cl of due.data ?? []) {
@@ -97,6 +105,12 @@ export async function scheduleDueSends(now = new Date()) {
         if ((more.count ?? 0) === 0) await db().from("campaign_leads").update({ status: "completed", next_send_at: null }).eq("id", cl.id);
         continue;
       }
+      // Follow-ups stay with the mailbox that started the conversation; new leads go to the emptiest mailbox.
+      const senderId = cl.sender_integration_id ?? pickSender(room);
+      const slot = senderId ? room.get(senderId) : undefined;
+      if (!senderId || !slot || slot.left <= 0) continue;
+      if (!cl.sender_integration_id) await db().from("campaign_leads").update({ sender_integration_id: senderId }).eq("id", cl.id).is("sender_integration_id", null);
+      slot.left -= 1;
       await enqueue({ type: "email.send", businessId: c.business_id, campaignId: c.id, payload: { message_id: msg.data.id }, idempotencyKey: `send:${msg.data.id}`, priority: 10, maxAttempts: 4 });
       scheduled++;
       forCampaign++;
@@ -153,7 +167,11 @@ export async function sendEmail(job: Job): Promise<JobOutcome> {
     if (m.step_number !== cl.current_step + 1) return { kind: "done", result: { skipped: "out of order" } };
     const w = campaign as unknown as Window;
     if (!inSendWindow(w, new Date())) return { kind: "defer", until: nextWindowOpen(w, new Date()), note: "outside sending window" };
-    integrationId = campaign.sender_integration_id as string;
+    // The lead's own mailbox (set when its first email was scheduled), else the campaign's main sender.
+    const pool = [campaign.sender_integration_id as string, ...((campaign.sender_pool as string[] | null) ?? [])];
+    integrationId = (cl.sender_integration_id as string | null) ?? (campaign.sender_integration_id as string);
+    if (!pool.includes(integrationId) && m.step_number === 1) integrationId = campaign.sender_integration_id as string;
+    if (!cl.sender_integration_id) await db().from("campaign_leads").update({ sender_integration_id: integrationId }).eq("id", cl.id).is("sender_integration_id", null);
     const cap = Math.min(Number(campaign.daily_send_limit), Number(campaign.approved_daily_send_limit ?? campaign.daily_send_limit));
     const sentToday = await db().rpc("campaign_sent_since", { p_campaign_id: campaign.id, p_since: localMidnightUtc(new Date(), String(campaign.timezone)).toISOString() });
     if ((sentToday.data ?? 0) >= cap) return { kind: "defer", until: new Date(localMidnightUtc(new Date(), String(campaign.timezone)).getTime() + 86400_000 + 60_000), note: "campaign daily limit reached" };
@@ -177,10 +195,10 @@ export async function sendEmail(job: Job): Promise<JobOutcome> {
   }
 
   if (!integrationId) return cancel("no sender identity");
-  const sender = must(await db().from("integrations").select("id, status, account_email, daily_send_cap").eq("id", integrationId).single(), "sender");
+  const sender = must(await db().from("integrations").select("id, provider, status, account_email, daily_send_cap, config").eq("id", integrationId).single(), "sender");
   if (sender.status !== "active") return { kind: "defer", until: new Date(Date.now() + 3600_000), note: `sender ${sender.status}` };
   const sent24 = await db().rpc("sent_count_since", { p_integration_id: integrationId, p_since: new Date(Date.now() - 86400_000).toISOString() });
-  if ((sent24.data ?? 0) >= (sender.daily_send_cap ?? 30)) return { kind: "defer", until: new Date(Date.now() + 3600_000), note: "sender daily cap reached" };
+  if ((sent24.data ?? 0) >= effectiveDailyCap(sender)) return { kind: "defer", until: new Date(Date.now() + 3600_000), note: "sender daily cap reached" };
 
   // Atomic approved -> sending transition prevents double-sends across workers.
   const locked = await db().rpc("lock_message_for_send", { p_message_id: m.id });
@@ -209,10 +227,12 @@ export async function sendEmail(job: Job): Promise<JobOutcome> {
 
   let sent: { id: string; threadId: string };
   try {
-    sent = await sendRaw(integrationId, raw, threadGmailId);
+    sent = sender.provider === "mailbox"
+      ? await sendViaMailbox(integrationId, raw, { from: sender.account_email as string, to: m.to_email }, messageId, threadGmailId)
+      : await sendRaw(integrationId, raw, threadGmailId);
   } catch (e) {
     if (e instanceof RetryableError || e instanceof ConfigurationRequiredError) {
-      // Google did not accept it (temporary error or broken sign-in): safe to send later.
+      // The provider did not accept it (temporary error or broken sign-in): safe to send later.
       await db().from("email_messages").update({ status: "approved", error: e.message }).eq("id", m.id);
       throw e;
     }
@@ -223,14 +243,16 @@ export async function sendEmail(job: Job): Promise<JobOutcome> {
   }
 
   // Record the thread so replies can be matched.
-  const thread = await db().from("email_threads").upsert({
+  // The email is out: from here on, record it. A failed write is surfaced on the Jobs page;
+  // the message stays "sending", so it can never be sent twice.
+  const thread = must(await db().from("email_threads").upsert({
     business_id: m.business_id, campaign_id: m.campaign_id, campaign_lead_id: m.campaign_lead_id, integration_id: integrationId,
     gmail_thread_id: sent.threadId, subject, contact_email: m.to_email, last_message_at: new Date().toISOString(),
-  }, { onConflict: "integration_id,gmail_thread_id" }).select("id").single();
-  await db().from("email_messages").update({
+  }, { onConflict: "integration_id,gmail_thread_id" }).select("id").single(), "record thread after send");
+  must(await db().from("email_messages").update({
     status: "sent", sent_at: new Date().toISOString(), gmail_message_id: sent.id, rfc822_message_id: messageId,
-    integration_id: integrationId, thread_id: thread.data?.id ?? null, subject, from_email: sender.account_email, error: null,
-  }).eq("id", m.id);
+    integration_id: integrationId, thread_id: thread.id, subject, from_email: sender.account_email, error: null,
+  }).eq("id", m.id).select("id").single(), "record sent email");
 
   if (m.kind === "sequence" && m.campaign_lead_id) {
     const next = await db().from("email_sequence_steps").select("delay_days, email_sequences!inner(campaign_id)").eq("email_sequences.campaign_id", m.campaign_id).eq("step_number", m.step_number + 1).maybeSingle();

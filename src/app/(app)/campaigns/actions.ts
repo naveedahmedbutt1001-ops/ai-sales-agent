@@ -9,6 +9,7 @@ import { logActivity } from "@/lib/activity";
 import { getSettings } from "@/lib/settings";
 import { fnum, fstr, flines, fuuid } from "@/lib/form";
 import { BlockedError } from "@/lib/errors";
+import { isSenderProvider } from "@/lib/senders";
 
 const TONES = ["professional", "friendly", "direct", "consultative", "casual"];
 
@@ -25,6 +26,7 @@ function campaignFields(fd: FormData) {
     target_prospect_count: Math.max(1, Math.min(5000, fnum(fd, "target_prospect_count", 50))),
     decision_maker_titles: flines(fd, "decision_maker_titles"),
     sender_integration_id: fstr(fd, "sender_integration_id"),
+    sender_pool: [...new Set(fd.getAll("sender_pool").map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x) && x !== fstr(fd, "sender_integration_id")))],
     daily_send_limit: Math.max(1, Math.min(500, fnum(fd, "daily_send_limit", 20))),
     timezone: fstr(fd, "timezone") ?? "Europe/London",
     send_days: days.length ? days : [1, 2, 3, 4, 5],
@@ -47,12 +49,21 @@ function settingsFields(fd: FormData) {
   };
 }
 
-async function assertSender(businessId: string, integrationId: string | null, dailyLimit: number) {
-  if (!integrationId) return;
-  const s = must(await db().from("integrations").select("provider, status, daily_send_cap, business_id").eq("id", integrationId).single(), "sender");
-  if (s.provider !== "gmail") throw new Error("Sender must be a Gmail identity");
-  if (s.business_id && s.business_id !== businessId) throw new Error("That sender identity belongs to another business");
-  if (s.daily_send_cap && dailyLimit > s.daily_send_cap) throw new Error(`Daily limit ${dailyLimit} exceeds this sender's cap of ${s.daily_send_cap}. Raise the cap on the Integrations page first.`);
+async function assertSender(businessId: string, integrationId: string | null, dailyLimit: number, pool: string[] = []) {
+  if (!integrationId) {
+    if (pool.length) throw new Error("Choose a main sender before adding extra mailboxes");
+    return;
+  }
+  const ids = [integrationId, ...pool];
+  const rows = must(await db().from("integrations").select("id, provider, status, daily_send_cap, business_id, account_email").in("id", ids), "senders");
+  if (rows.length !== ids.length) throw new Error("A chosen sender no longer exists");
+  let total = 0;
+  for (const s of rows) {
+    if (!isSenderProvider(s.provider)) throw new Error("Senders must be connected mailboxes or Gmail accounts");
+    if (s.business_id && s.business_id !== businessId) throw new Error(`${s.account_email} belongs to another business`);
+    total += s.daily_send_cap ?? 30;
+  }
+  if (dailyLimit > total) throw new Error(`Daily limit ${dailyLimit} exceeds the combined cap of the chosen mailboxes (${total}/day). Add mailboxes or raise caps on the Integrations page first.`);
 }
 
 export async function createCampaignAction(fd: FormData): Promise<ActionResult> {
@@ -62,7 +73,7 @@ export async function createCampaignAction(fd: FormData): Promise<ActionResult> 
     const businessId = fuuid(fd, "business_id");
     const f = campaignFields(fd);
     if (!f.objective) throw new Error("Objective is required");
-    await assertSender(businessId, f.sender_integration_id, f.daily_send_limit);
+    await assertSender(businessId, f.sender_integration_id, f.daily_send_limit, f.sender_pool);
     const c = must(await db().from("campaigns").insert({ business_id: businessId, ...f }).select("id").single(), "create campaign");
     id = c.id;
     must(await db().from("campaign_settings").insert({ campaign_id: c.id, business_id: businessId, ...settingsFields(fd) }).select("campaign_id").single(), "settings");
@@ -82,7 +93,7 @@ export async function updateCampaignAction(id: string, fd: FormData): Promise<Ac
     const c = must(await db().from("campaigns").select("*").eq("id", id).single(), "campaign");
     const f = campaignFields(fd);
     if (!f.objective) throw new Error("Objective is required");
-    await assertSender(c.business_id, f.sender_integration_id, f.daily_send_limit);
+    await assertSender(c.business_id, f.sender_integration_id, f.daily_send_limit, f.sender_pool);
     const patch: Record<string, unknown> = { ...f };
     const notes: string[] = [];
     // Changing the objective of an approved campaign revokes approval and pauses sending.
@@ -93,7 +104,8 @@ export async function updateCampaignAction(id: string, fd: FormData): Promise<Ac
       patch.status_reason = "Objective changed: re-approval required";
       notes.push("objective changed, so the campaign needs approval again");
     }
-    if (c.sender_integration_id !== f.sender_integration_id && c.approved_at) {
+    const samePool = [...((c.sender_pool as string[]) ?? [])].sort().join() === [...f.sender_pool].sort().join();
+    if ((c.sender_integration_id !== f.sender_integration_id || !samePool) && c.approved_at) {
       patch.approved_at = null;
       if (c.status === "active") { patch.status = "paused"; patch.paused_at = new Date().toISOString(); }
       patch.status_reason = "Sender identity changed: re-approval required";
@@ -198,8 +210,9 @@ export async function approveCampaignAction(id: string): Promise<ActionResult> {
     await requireOwner();
     const c = must(await db().from("campaigns").select("*").eq("id", id).single(), "campaign");
     if (!c.sender_integration_id) throw new Error("Choose a sender identity first");
-    const sender = must(await db().from("integrations").select("status").eq("id", c.sender_integration_id).single(), "sender");
-    if (sender.status !== "active") throw new Error("The sender identity is not approved yet. Approve it on the Integrations page.");
+    const senders = must(await db().from("integrations").select("account_email, status").in("id", [c.sender_integration_id, ...((c.sender_pool as string[]) ?? [])]), "senders");
+    const notReady = senders.filter((x) => x.status !== "active").map((x) => x.account_email);
+    if (notReady.length) throw new Error(`Not approved yet: ${notReady.join(", ")}. Approve them on the Integrations page.`);
     const drafts = await db().from("email_messages").select("id", { count: "exact", head: true }).eq("campaign_id", id).eq("kind", "sequence").in("status", ["draft", "approved"]);
     if (!drafts.count) throw new Error("No emails drafted yet. Prepare the campaign first.");
     const now = new Date().toISOString();

@@ -9,6 +9,7 @@ import { ReplyClassificationSchema, ReplyDraftSchema, type ReplyCategory } from 
 import { businessProfileText } from "@/lib/jobs/handlers/business";
 import { freeBusy, suggestSlots } from "@/lib/google/calendar";
 import { logActivity } from "@/lib/activity";
+import { fetchNewMail, type InboundMail } from "@/lib/email/mailbox";
 
 // ---------------------------------------------------------------------------
 // inbox.sync — Gmail history API, with a bounded re-scan as fallback
@@ -17,7 +18,8 @@ import { logActivity } from "@/lib/activity";
 export async function syncInbox(job: Job): Promise<JobOutcome> {
   const integrationId = String(job.payload.integration_id);
   const integ = must(await db().from("integrations").select("*").eq("id", integrationId).single(), "integration");
-  if (integ.provider !== "gmail" || !["active", "pending_approval"].includes(integ.status)) return { kind: "done", result: { skipped: integ.status } };
+  if (!["gmail", "mailbox"].includes(integ.provider) || !["active", "pending_approval"].includes(integ.status)) return { kind: "done", result: { skipped: integ.status } };
+  if (integ.provider === "mailbox") return syncMailbox(integrationId, integ.account_email as string);
   const state = (integ.sync_state ?? {}) as { history_id?: string };
   let ids: string[] = [];
   let newHistoryId: string | null = null;
@@ -56,7 +58,7 @@ export async function syncInbox(job: Job): Promise<JobOutcome> {
     if (exists.data) continue;
     const msg = await getMessage(integrationId, id);
     if ((msg.labelIds ?? []).includes("SENT")) continue;
-    if (await storeInbound(integrationId, integ.account_email as string, msg)) stored++;
+    if (await storeInbound(integrationId, integ.account_email as string, gmailToInbound(msg))) stored++;
   }
   await db().from("integrations").update({
     sync_state: { ...state, history_id: newHistoryId ?? state.history_id }, last_sync_at: new Date().toISOString(), last_error: null,
@@ -64,23 +66,53 @@ export async function syncInbox(job: Job): Promise<JobOutcome> {
   return { kind: "done", result: { checked: ids.length, stored } };
 }
 
-function failedRecipient(msg: GmailMessage, text: string, delivery: string | null): string | null {
-  const h = header(msg, "X-Failed-Recipients");
-  if (h) return h.split(",")[0].trim().toLowerCase();
-  const m = (delivery ?? "").match(/Final-Recipient:\s*rfc822;\s*([^\s]+)/i) ?? text.match(/(?:to|delivered to|recipient)[^@\n]{0,40}?([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i);
-  return m ? m[1].toLowerCase().replace(/[<>]/g, "") : null;
+/** IMAP: read new INBOX mail since the last seen UID. */
+async function syncMailbox(integrationId: string, ownEmail: string): Promise<JobOutcome> {
+  const { messages, nextState } = await fetchNewMail(integrationId);
+  let stored = 0;
+  for (const m of messages) {
+    const exists = await db().from("email_messages").select("id").eq("integration_id", integrationId).eq("gmail_message_id", m.id).maybeSingle();
+    if (exists.data) continue;
+    if (await storeInbound(integrationId, ownEmail, m)) stored++;
+  }
+  await db().from("integrations").update({ sync_state: nextState, last_sync_at: new Date().toISOString(), last_error: null }).eq("id", integrationId);
+  return { kind: "done", result: { checked: messages.length, stored } };
+}
+
+export function gmailToInbound(msg: GmailMessage): InboundMail {
+  const { text, deliveryStatus } = bodyText(msg);
+  const refs = [header(msg, "In-Reply-To"), header(msg, "References")].filter(Boolean).flatMap((v) => v!.match(/<[^>]+>/g) ?? []);
+  return {
+    id: msg.id, threadKey: msg.threadId, references: [...new Set(refs)], messageId: header(msg, "Message-ID"),
+    from: parseAddress(header(msg, "From")), subject: header(msg, "Subject"), text, snippet: (msg.snippet ?? stripQuoted(text)).slice(0, 300),
+    deliveryStatus, failedRecipients: header(msg, "X-Failed-Recipients"), autoSubmitted: header(msg, "Auto-Submitted"), precedence: header(msg, "Precedence"),
+    receivedAt: msg.internalDate ? new Date(Number(msg.internalDate)).toISOString() : new Date().toISOString(),
+  };
+}
+
+export function failedRecipient(m: Pick<InboundMail, "failedRecipients" | "deliveryStatus" | "text">): string | null {
+  if (m.failedRecipients) return m.failedRecipients.split(",")[0].trim().toLowerCase();
+  const x = (m.deliveryStatus ?? "").match(/Final-Recipient:\s*rfc822;\s*([^\s]+)/i) ?? m.text.match(/(?:to|delivered to|recipient)[^@\n]{0,40}?([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i);
+  return x ? x[1].toLowerCase().replace(/[<>]/g, "") : null;
 }
 
 /** Stores only messages that belong to our outreach threads (or bounces of them). Personal mail is ignored. */
-async function storeInbound(integrationId: string, ownEmail: string, msg: GmailMessage): Promise<boolean> {
-  const from = parseAddress(header(msg, "From"));
+async function storeInbound(integrationId: string, ownEmail: string, msg: InboundMail): Promise<boolean> {
+  const from = msg.from;
   if (from.email === ownEmail.toLowerCase()) return false;
-  const { text, deliveryStatus } = bodyText(msg);
-  let thread = (await db().from("email_threads").select("*").eq("integration_id", integrationId).eq("gmail_thread_id", msg.threadId).maybeSingle()).data;
+  const text = msg.text;
+  let thread = msg.threadKey
+    ? (await db().from("email_threads").select("*").eq("integration_id", integrationId).eq("gmail_thread_id", msg.threadKey).maybeSingle()).data
+    : null;
+  // Mailboxes without provider threads: match the Message-IDs this email replies to.
+  if (!thread && msg.references.length) {
+    const ours = await db().from("email_messages").select("thread_id").eq("integration_id", integrationId).in("rfc822_message_id", msg.references.slice(-50)).not("thread_id", "is", null).limit(1).maybeSingle();
+    if (ours.data?.thread_id) thread = (await db().from("email_threads").select("*").eq("id", ours.data.thread_id).single()).data;
+  }
 
-  const isBounce = /^(mailer-daemon|postmaster)@/i.test(from.email ?? "") || /(delivery status notification|undeliverable|mail delivery (failed|subsystem)|returned mail)/i.test(header(msg, "Subject") ?? "");
+  const isBounce = /^(mailer-daemon|postmaster)@/i.test(from.email ?? "") || /(delivery status notification|undeliverable|mail delivery (failed|subsystem)|returned mail)/i.test(msg.subject ?? "");
   if (!thread && isBounce) {
-    const rcpt = failedRecipient(msg, text, deliveryStatus);
+    const rcpt = failedRecipient(msg);
     if (rcpt) {
       const out = await db().from("email_messages").select("thread_id").eq("integration_id", integrationId).eq("direction", "outbound").eq("to_email", rcpt).eq("status", "sent").order("sent_at", { ascending: false }).limit(1).maybeSingle();
       if (out.data?.thread_id) thread = (await db().from("email_threads").select("*").eq("id", out.data.thread_id).single()).data;
@@ -88,12 +120,12 @@ async function storeInbound(integrationId: string, ownEmail: string, msg: GmailM
   }
   if (!thread) return false;
 
-  const receivedAt = msg.internalDate ? new Date(Number(msg.internalDate)).toISOString() : new Date().toISOString();
+  const receivedAt = msg.receivedAt;
   const ins = await db().from("email_messages").insert({
     business_id: thread.business_id, campaign_id: thread.campaign_id, campaign_lead_id: thread.campaign_lead_id, thread_id: thread.id,
-    integration_id: integrationId, direction: "inbound", kind: "inbound", subject: header(msg, "Subject"), body_text: text.slice(0, 50_000),
+    integration_id: integrationId, direction: "inbound", kind: "inbound", subject: msg.subject, body_text: text.slice(0, 50_000),
     from_email: from.email, to_email: ownEmail, status: "received", received_at: receivedAt, gmail_message_id: msg.id,
-    rfc822_message_id: header(msg, "Message-ID"),
+    rfc822_message_id: msg.messageId,
   }).select("id").single();
   if (ins.error) {
     if (ins.error.code === "23505") return false;
@@ -102,9 +134,9 @@ async function storeInbound(integrationId: string, ownEmail: string, msg: GmailM
   await db().from("email_threads").update({ last_message_at: receivedAt }).eq("id", thread.id);
   const reply = must(await db().from("inbox_replies").insert({
     business_id: thread.business_id, thread_id: thread.id, message_id: ins.data.id, campaign_lead_id: thread.campaign_lead_id,
-    from_email: from.email, subject: header(msg, "Subject"), snippet: (msg.snippet ?? stripQuoted(text)).slice(0, 300), received_at: receivedAt,
+    from_email: from.email, subject: msg.subject, snippet: (msg.snippet || stripQuoted(text)).slice(0, 300), received_at: receivedAt,
   }).select("id").single(), "inbox reply");
-  await enqueue({ type: "reply.classify", businessId: thread.business_id, payload: { reply_id: reply.id, auto_submitted: header(msg, "Auto-Submitted"), precedence: header(msg, "Precedence") }, idempotencyKey: `classify:${reply.id}`, priority: 8 });
+  await enqueue({ type: "reply.classify", businessId: thread.business_id, payload: { reply_id: reply.id, auto_submitted: msg.autoSubmitted, precedence: msg.precedence }, idempotencyKey: `classify:${reply.id}`, priority: 8 });
   return true;
 }
 

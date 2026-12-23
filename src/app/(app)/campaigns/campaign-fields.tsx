@@ -33,12 +33,24 @@ export function CampaignFields({ c, s, segments, senders, isNew }: {
       </div>
       <Field label="Decision-maker titles" hint="Comma or line separated"><Input name="decision_maker_titles" defaultValue={((c?.decision_maker_titles as string[]) ?? []).join(", ")} placeholder="Owner, Managing Director, Operations Manager" /></Field>
       <div className="grid gap-3 md:grid-cols-3">
-        <Field label="Sender identity" hint={senders.length ? undefined : "Connect a Gmail account on the Integrations page"}>
+        <Field label="Sender identity" hint={senders.length ? undefined : "Connect a mailbox or Gmail account on the Integrations page"}>
           <NativeSelect name="sender_integration_id" defaultValue={String(v("sender_integration_id"))}>
             <option value="">Choose later</option>
             {senders.map((x) => <option key={x.id} value={x.id}>{x.account_email} ({x.status.replace(/_/g, " ")}, cap {x.daily_send_cap ?? 30}/day)</option>)}
           </NativeSelect>
         </Field>
+        {senders.length > 1 ? (
+          <Field label="Extra mailboxes" hint="Sends are spread across these and the main sender. Each lead's follow-ups come from the mailbox that sent its first email." className="md:col-span-3">
+            <div className="flex flex-wrap gap-3">
+              {senders.map((x) => (
+                <label key={x.id} className="flex items-center gap-1.5 text-sm">
+                  <input type="checkbox" name="sender_pool" value={x.id} defaultChecked={((c?.sender_pool as string[]) ?? []).includes(x.id)} />
+                  {x.account_email}
+                </label>
+              ))}
+            </div>
+          </Field>
+        ) : null}
         <Field label="Daily send limit" hint="Raising it after approval needs a separate approval"><Input name="daily_send_limit" type="number" min={1} max={500} defaultValue={v("daily_send_limit", 20)} /></Field>
         <Field label="Tone">
           <NativeSelect name="tone" defaultValue={String(v("tone", "professional"))}>

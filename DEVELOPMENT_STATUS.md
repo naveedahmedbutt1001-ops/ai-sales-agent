@@ -54,6 +54,17 @@ Test environment used here: Node 22, Next.js 16.5.3 production build, PostgreSQL
 * Campaign daily limits count per campaign; the per-sender cap protects the mailbox across campaigns.
 * Companies House discovery covers UK companies; elsewhere discovery relies on OpenStreetMap and web search.
 
+## Own-domain mailboxes (2026-12-23)
+
+* Sender identities can be a standard SMTP/IMAP mailbox (Hostinger preset: smtp.hostinger.com:465, imap.hostinger.com:993) as well as Gmail. The password is verified against both servers, then stored AES-256-GCM encrypted; it is never sent to the browser.
+* Same rules as Gmail: approval before sending, per-mailbox daily cap (raising it needs approval), unsubscribe header and link, suppression, stop on reply/unsubscribe/bounce.
+* Replies are matched by In-Reply-To/References to the Message-IDs we sent; bounces by X-Failed-Recipients / delivery-status. Unrelated mail in the inbox is ignored. A copy of each sent email is saved to the mailbox's Sent folder (best effort).
+* Several mailboxes per campaign ("Extra mailboxes"): new leads go to the mailbox with the largest share of today's cap left; each lead's follow-ups come from the mailbox that sent its first email.
+* Warm-up per mailbox: cap starts at N/day and rises by M/day up to the approved cap.
+* SPF / DKIM / DMARC / MX check per sending domain on the Integrations page (public DNS lookups; DKIM checks common selectors incl. Hostinger's hostingermail-a/b/c).
+* Tested locally: a test SMTP server received 2-step sequences split across two mailboxes with correct threading headers and warm-up limits; a test IMAP server delivered a reply (matched, classified unsubscribe, suppressed), a bounce (matched, suppressed) and an unrelated email (ignored). Not yet tested against the real Hostinger mailbox.
+* Hostinger Mail limits: 1,000 emails/day per mailbox on Business Starter, 100/day on free/trial mailboxes, 100 recipients per message.
+
 ## Deployment state (2026-12-22)
 
 * Supabase project "Automation XXXXXX" (eu-central-1): init + hardening migrations applied; security advisor shows only the intentional is_owner() warning.

@@ -12,7 +12,7 @@ const v = (x: unknown) => (x == null ? "" : String(x));
 
 export function BusinessFormFields({ b, identities = [] }: { b?: Biz; identities?: Identity[] }) {
   const services = (b?.services ?? []).map((s) => (s.description ? `${s.name}: ${s.description}` : s.name)).join("\n");
-  const gmail = identities.filter((i) => i.provider === "gmail");
+  const gmail = identities.filter((i) => i.provider === "gmail" || i.provider === "mailbox");
   const cal = identities.filter((i) => i.provider === "google_calendar");
   return (
     <div className="grid gap-6">
@@ -47,7 +47,7 @@ export function BusinessFormFields({ b, identities = [] }: { b?: Biz; identities
         <Field label="Sender name"><Input name="sender_name" defaultValue={v(b?.sender_name)} /></Field>
         <Field label="Booking link"><Input name="booking_link" type="url" placeholder="https://" defaultValue={v(b?.booking_link)} /></Field>
         <Field label="Email signature" className="md:col-span-2"><Textarea name="sender_signature" rows={3} defaultValue={v(b?.sender_signature)} /></Field>
-        <Field label="Default sending identity" hint="Only approved Gmail identities can be selected. Connect them in Integrations.">
+        <Field label="Default sending identity" hint="Only approved senders (mailbox or Gmail) can be selected. Connect them in Integrations.">
           <NativeSelect name="default_sender_integration_id" defaultValue={v(b?.default_sender_integration_id)}>
             <option value="">None</option>
             {gmail.map((g) => <option key={g.id} value={g.id} disabled={g.status !== "active"}>{g.account_email}{g.status !== "active" ? ` (${g.status.replace(/_/g, " ")})` : ""}</option>)}

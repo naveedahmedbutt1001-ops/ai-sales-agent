@@ -16,6 +16,7 @@ import { ScorePill } from "@/components/app/score-pill";
 import { fmtDate, one, pct, relName } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { CampaignFields } from "../campaign-fields";
+import { SENDER_PROVIDERS } from "@/lib/senders";
 import {
   approveAllDraftsAction, approveCampaignAction, approveEmailAction, approveLimitAction, deleteCampaignAction, editEmailAction,
   emergencyStopAction, excludeLeadAction, launchCampaignAction, pauseCampaignAction, prepareCampaignAction, regenerateEmailAction,
@@ -129,7 +130,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
 async function SettingsFields({ businessId, c, s }: { businessId: string; c: Record<string, unknown>; s: Record<string, unknown> | null }) {
   const [segments, senders] = await Promise.all([
     db().from("icp_segments").select("id, name").eq("business_id", businessId).eq("status", "approved"),
-    db().from("integrations").select("id, account_email, status, daily_send_cap").eq("provider", "gmail").neq("status", "disabled").or(`business_id.is.null,business_id.eq.${businessId}`),
+    db().from("integrations").select("id, account_email, status, daily_send_cap").in("provider", [...SENDER_PROVIDERS]).neq("status", "disabled").or(`business_id.is.null,business_id.eq.${businessId}`),
   ]);
   return <CampaignFields c={c} s={s} segments={segments.data ?? []} senders={senders.data ?? []} />;
 }
