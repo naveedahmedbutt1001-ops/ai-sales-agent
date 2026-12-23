@@ -2,6 +2,7 @@ import { requireOwner } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { envStatus } from "@/lib/env";
 import { googleConfigured, redirectUri } from "@/lib/google/oauth";
+import { microsoftConfigured, microsoftRedirectUri } from "@/lib/microsoft/graph";
 import { claudeConfigured } from "@/lib/ai/claude";
 import { providerStates } from "@/lib/providers/registry";
 import { PageHeader, Notice } from "@/components/ui/misc";
@@ -54,7 +55,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
   ]);
   const env = envStatus();
   const gmail = (oauth.data ?? []).filter((i) => i.provider === "gmail" || i.provider === "mailbox");
-  const cal = (oauth.data ?? []).filter((i) => i.provider === "google_calendar");
+  const cal = (oauth.data ?? []).filter((i) => i.provider === "google_calendar" || i.provider === "outlook_calendar");
   const lastCron = settings.data?.last_cron_at ? new Date(settings.data.last_cron_at) : null;
   const cronHealthy = lastCron ? nowMs() - lastCron.getTime() < 10 * 60_000 : false;
 
@@ -62,7 +63,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
     <>
       <PageHeader title="Integrations" description="Status is checked live. Nothing here is simulated: an integration is either configured and working, or clearly marked as needing configuration." />
       {typeof sp.error === "string" ? <div className="mb-4"><Notice tone="error">Google connection failed: {sp.error}</Notice></div> : null}
-      {typeof sp.connected === "string" ? <div className="mb-4"><Notice tone="success">Connected {sp.connected.replace("_", " ")}. {sp.connected === "gmail" ? "Approve the sender identity below before it can send." : ""}</Notice></div> : null}
+      {typeof sp.connected === "string" ? <div className="mb-4"><Notice tone="success">Connected {sp.connected.replace(/_/g, " ")}. {sp.connected === "gmail" ? "Approve the sender identity below before it can send." : ""}</Notice></div> : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -70,6 +71,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           <CardContent>
             <Check ok={env.ok} label="Supabase, owner, encryption, cron secret" detail={env.ok ? undefined : `Missing: ${env.missing.join(", ")}`} />
             <Check ok={claudeConfigured()} label="Claude API (ANTHROPIC_API_KEY)" detail="Required for analysis, ICPs, research, email writing and reply classification." />
+            <Check ok={microsoftConfigured()} label="Microsoft app (Outlook calendar)" detail={`Redirect URI to register: ${env.ok ? microsoftRedirectUri() : "set APP_URL first"}`} />
             <Check ok={googleConfigured()} label="Google OAuth client" detail={`Redirect URI to register: ${env.ok ? redirectUri() : "set APP_URL first"}`} />
             <div className="flex items-start justify-between gap-3 py-2">
               <div>
@@ -163,19 +165,22 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Google Calendar</CardTitle><CardDescription>Used to check availability and create meetings after you approve them.</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Calendar</CardTitle><CardDescription>Outlook or Google. Used to check availability and create meetings after you approve them. Pick the calendar for each business on its settings page.</CardDescription></CardHeader>
           <CardContent className="grid gap-3">
             {cal.map((g) => (
               <div key={g.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
-                <span className="text-sm font-medium">{g.account_email}</span>
+                <span className="text-sm font-medium">{g.account_email} <span className="text-xs font-normal text-muted-foreground">({g.provider === "outlook_calendar" ? "Outlook" : "Google"})</span></span>
                 <div className="flex items-center gap-2">
                   <StatusBadge status={g.status} />
+                  {g.provider === "outlook_calendar" ? <Button size="sm" variant="outline" asChild><a href="/api/oauth/microsoft/start">Reconnect</a></Button> : null}
                   <ActionButton size="sm" variant="ghost" action={removeIntegrationAction.bind(null, g.id)} confirm="Remove calendar connection?">Remove</ActionButton>
                 </div>
                 {g.last_error ? <p className="w-full text-xs text-destructive">{g.last_error}</p> : null}
               </div>
             ))}
-            <Button asChild variant={googleConfigured() ? "default" : "outline"}><a href={googleConfigured() ? "/api/oauth/google/start?purpose=google_calendar" : "#"}>Connect Google Calendar</a></Button>
+            <Button asChild variant={microsoftConfigured() ? "default" : "outline"}><a href={microsoftConfigured() ? "/api/oauth/microsoft/start" : "#"}>Connect Outlook Calendar (Outlook.com / Microsoft 365)</a></Button>
+            {!microsoftConfigured() ? <p className="text-xs text-muted-foreground">Needs MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET. Redirect URI to register: {env.ok ? microsoftRedirectUri() : "set APP_URL first"}</p> : null}
+            <Button asChild variant="outline"><a href={googleConfigured() ? "/api/oauth/google/start?purpose=google_calendar" : "#"}>Connect Google Calendar</a></Button>
           </CardContent>
         </Card>
       </div>

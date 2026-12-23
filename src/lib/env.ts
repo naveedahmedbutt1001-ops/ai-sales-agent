@@ -16,6 +16,8 @@ const schema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  MICROSOFT_CLIENT_ID: z.string().optional(),
+  MICROSOFT_CLIENT_SECRET: z.string().optional(),
   GMAIL_PUBSUB_TOPIC: z.string().optional(),
   GMAIL_PUSH_SECRET: z.string().optional(),
   COMPANIES_HOUSE_API_KEY: z.string().optional(),

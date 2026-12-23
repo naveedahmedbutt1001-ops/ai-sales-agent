@@ -10,7 +10,7 @@ import { ActionButton, ActionForm } from "@/components/app/action-form";
 import { SubmitButton } from "@/components/app/submit-button";
 import { BusinessPicker } from "@/components/app/business-picker";
 import { JobStatus } from "@/components/app/job-status";
-import { freeBusy, suggestSlots } from "@/lib/google/calendar";
+import { freeBusy, suggestSlots } from "@/lib/calendar";
 import { fmtDate, relName } from "@/lib/utils";
 import { proposeMeetingAction } from "../inbox/actions";
 import { approveMeetingAction, cancelMeetingAction, markMeetingCancelledAction } from "./actions";
@@ -29,7 +29,7 @@ export default async function MeetingsPage() {
   if (biz) {
     const b = (await db().from("businesses").select("calendar_integration_id, timezone").eq("id", biz.id).single()).data;
     tz = b?.timezone ?? tz;
-    if (!b?.calendar_integration_id) slotNote = "No calendar connected for this business. Connect Google Calendar on the Integrations page to see free slots and book meetings.";
+    if (!b?.calendar_integration_id) slotNote = "No calendar connected for this business. Connect Google or Outlook Calendar on the Integrations page to see free slots and book meetings.";
     else {
       try {
         const now = new Date();
@@ -45,7 +45,7 @@ export default async function MeetingsPage() {
 
   return (
     <>
-      <PageHeader title="Meetings" description="Meetings are proposed from replies or by you, and only booked in Google Calendar after you approve them. Booking sends the invitation to the attendee." />
+      <PageHeader title="Meetings" description="Meetings are proposed from replies or by you, and only booked in your calendar (Google or Outlook) after you approve them. Booking sends the invitation to the attendee." />
       <div className="mb-4"><JobStatus businessId={selected} types={["meeting.book"]} limit={3} /></div>
       <div className="mb-4 grid gap-4 lg:grid-cols-[1fr_380px]">
         <Card>

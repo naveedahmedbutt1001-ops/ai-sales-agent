@@ -13,7 +13,7 @@ const v = (x: unknown) => (x == null ? "" : String(x));
 export function BusinessFormFields({ b, identities = [] }: { b?: Biz; identities?: Identity[] }) {
   const services = (b?.services ?? []).map((s) => (s.description ? `${s.name}: ${s.description}` : s.name)).join("\n");
   const gmail = identities.filter((i) => i.provider === "gmail" || i.provider === "mailbox");
-  const cal = identities.filter((i) => i.provider === "google_calendar");
+  const cal = identities.filter((i) => i.provider === "google_calendar" || i.provider === "outlook_calendar");
   return (
     <div className="grid gap-6">
       <section className="grid gap-4 md:grid-cols-2">

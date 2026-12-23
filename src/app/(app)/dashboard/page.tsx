@@ -27,7 +27,7 @@ export default async function DashboardPage() {
     sc(db().from("meetings").select("id", head).eq("status", "proposed")),
     sc(db().from("background_jobs").select("id", head).eq("status", "failed").gte("created_at", new Date(nowMs() - 7 * 86400_000).toISOString())),
     db().from("integrations").select("id", head).in("provider", [...SENDER_PROVIDERS]).eq("status", "pending_approval"),
-    db().from("integrations").select("id", head).eq("provider", "google_calendar").eq("status", "active"),
+    db().from("integrations").select("id", head).in("provider", ["google_calendar", "outlook_calendar"]).eq("status", "active"),
     db().from("integrations").select("id", head).in("provider", [...SENDER_PROVIDERS]).eq("status", "active"),
     db().from("application_settings").select("last_cron_at").eq("id", 1).single(),
     sc(db().from("activity_logs").select("id, actor, action, entity_type, created_at, business_id").order("created_at", { ascending: false }).limit(12)),
@@ -42,7 +42,7 @@ export default async function DashboardPage() {
     { done: (icps.count ?? 0) > 0, label: "Approve an ideal customer profile", href: "/icp" },
     { done: t.leads > 0 || (await db().from("leads").select("id", head)).count! > 0, label: "Discover companies or import a CSV", href: "/discovery" },
     { done: (gmail.count ?? 0) > 0, label: "Connect and approve a sender mailbox", href: "/integrations" },
-    { done: (calendars.count ?? 0) > 0, label: "Connect Google Calendar (optional, for booking)", href: "/integrations" },
+    { done: (calendars.count ?? 0) > 0, label: "Connect a calendar (optional, for booking)", href: "/integrations" },
   ];
   const todo = [
     { n: replies.count ?? 0, label: "replies need your attention", href: "/inbox" },

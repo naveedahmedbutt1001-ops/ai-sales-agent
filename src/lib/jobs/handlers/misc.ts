@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db, must } from "@/lib/supabase/admin";
 import type { Job } from "@/lib/jobs/queue";
 import type { JobOutcome } from "@/lib/jobs/runner";
-import { createEvent } from "@/lib/google/calendar";
+import { createEvent } from "@/lib/calendar";
 import { logActivity } from "@/lib/activity";
 
 /** meeting.book — runs only for meetings the owner approved. */
@@ -17,7 +17,7 @@ export async function bookMeeting(job: Job): Promise<JobOutcome> {
       summary: m.title, description: m.description ?? undefined, start: new Date(m.start_at), end: new Date(m.end_at),
       timeZone: m.timezone, attendeeEmail: m.attendee_email, requestId: randomUUID(),
     });
-    const meet = ev.hangoutLink ?? ev.conferenceData?.entryPoints?.[0]?.uri ?? null;
+    const meet = ev.meetLink;
     await db().from("meetings").update({ status: "booked", google_event_id: ev.id, html_link: ev.htmlLink, meet_link: meet, error: null }).eq("id", m.id);
     if (m.lead_id) await db().from("leads").update({ status: "meeting" }).eq("id", m.lead_id);
     await logActivity({ businessId: m.business_id, actor: "system", action: "meeting.booked", entityType: "meeting", entityId: m.id, details: { start: m.start_at, attendee: m.attendee_email } });

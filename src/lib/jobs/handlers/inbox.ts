@@ -7,7 +7,7 @@ import { runStructured } from "@/lib/ai/claude";
 import { REPLY_CLASSIFIER_SYSTEM, REPLY_DRAFTER_SYSTEM } from "@/lib/ai/prompts";
 import { ReplyClassificationSchema, ReplyDraftSchema, type ReplyCategory } from "@/lib/ai/schemas";
 import { businessProfileText } from "@/lib/jobs/handlers/business";
-import { freeBusy, suggestSlots } from "@/lib/google/calendar";
+import { freeBusy, suggestSlots } from "@/lib/calendar";
 import { logActivity } from "@/lib/activity";
 import { fetchNewMail, type InboundMail } from "@/lib/email/mailbox";
 

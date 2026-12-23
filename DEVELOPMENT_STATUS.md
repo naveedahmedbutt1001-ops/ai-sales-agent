@@ -54,6 +54,13 @@ Test environment used here: Node 22, Next.js 16.5.3 production build, PostgreSQL
 * Campaign daily limits count per campaign; the per-sender cap protects the mailbox across campaigns.
 * Companies House discovery covers UK companies; elsewhere discovery relies on OpenStreetMap and web search.
 
+## Outlook calendar (2026-12-23)
+
+* Calendar can be Outlook.com / Microsoft 365 (Microsoft Graph) or Google. Microsoft sign-in asks only for Calendars.ReadWrite + User.Read + offline_access; tokens are stored encrypted and refreshed (Microsoft rotates refresh tokens).
+* Free time is read from the calendar view (personal accounts have no free/busy endpoint); events marked free or cancelled are ignored. Booking still needs your approval on the Meetings page; Graph sends the invitation. An online meeting link is requested, and the event is booked without one if the account cannot create it.
+* Unit-tested with mocked Microsoft responses (paging, free/cancelled filtering, token refresh, broken sign-in, meeting-link fallback). Not yet tested against a real Outlook.com account.
+* Needs MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET in Hostinger; redirect URI https://sales.tfix.solutions/api/oauth/microsoft/callback.
+
 ## Own-domain mailboxes (2026-12-23)
 
 * Sender identities can be a standard SMTP/IMAP mailbox (Hostinger preset: smtp.hostinger.com:465, imap.hostinger.com:993) as well as Gmail. The password is verified against both servers, then stored AES-256-GCM encrypted; it is never sent to the browser.
