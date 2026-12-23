@@ -1,5 +1,6 @@
 "use server";
 import { act, type ActionResult } from "@/lib/action";
+import { isSenderProvider } from "@/lib/senders";
 import { revalidatePath } from "next/cache";
 import { requireOwner } from "@/lib/auth";
 import { db, must } from "@/lib/supabase/admin";
@@ -35,11 +36,20 @@ export async function saveAiSettingsAction(fd: FormData): Promise<ActionResult> 
       crawl_cache_days: Math.max(1, Math.min(365, fnum(fd, "crawl_cache_days", 14))),
       default_timezone: (tz = tz),
       meeting_owner_email: owner,
+      invite_sender_integration_id: await inviteSender(fstr(fd, "invite_sender_integration_id")),
     }).eq("id", 1).select("id").single(), "save settings");
     await logActivity({ actor: "owner", action: "settings.ai_updated", details: { models } });
     revalidatePath("/settings");
     return "Settings saved";
   });
+}
+
+async function inviteSender(id: string | null) {
+  if (!id) return null;
+  const s = must(await db().from("integrations").select("provider, status, account_email").eq("id", id).single(), "invite mailbox");
+  if (!isSenderProvider(s.provider)) throw new Error("Invites can only be sent from a connected mailbox");
+  if (s.status !== "active") throw new Error(`${s.account_email} is not approved yet`);
+  return id;
 }
 
 export async function setEmergencyStopAction(on: boolean): Promise<ActionResult> {

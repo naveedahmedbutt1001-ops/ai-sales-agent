@@ -43,7 +43,7 @@ export default async function MeetingsPage() {
 
   return (
     <>
-      <PageHeader title="Meetings" description="Meetings are proposed from replies or by you, and only booked after you approve them. Approving emails a calendar invite from the business's mailbox (or creates the event in a connected calendar, if the business uses one)." />
+      <PageHeader title="Meetings" description="Meetings are proposed from replies or by you, and only booked after you approve them. Approving emails a calendar invite from your invite mailbox (Settings) (or creates the event in a connected calendar, if the business uses one)." />
       <div className="mb-4"><JobStatus businessId={selected} types={["meeting.book"]} limit={3} /></div>
       <div className="mb-4 grid gap-4 lg:grid-cols-[1fr_380px]">
         <Card>

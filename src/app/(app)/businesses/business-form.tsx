@@ -77,7 +77,7 @@ export function BusinessFormFields({ b, identities = [] }: { b?: Biz; identities
             <Field label="Minimum notice (hours)"><Input name="avail_notice" type="number" min={0} max={168} defaultValue={avail.min_notice_hours} /></Field>
             <Field label="Book up to (days ahead)"><Input name="avail_horizon" type="number" min={1} max={60} defaultValue={avail.horizon_days} /></Field>
           </div>
-          <p className="text-xs text-muted-foreground">Hours are in this business&apos;s time zone. A time already taken by another approved meeting (for any business) is never offered.</p>
+          <p className="text-xs text-muted-foreground">Hours are in this business&apos;s time zone. A time already taken by another approved meeting for this business is never offered.</p>
         </div>
         <Field label="Calendar for meetings" hint="Only used when booking is set to a connected calendar.">
           <NativeSelect name="calendar_integration_id" defaultValue={v(b?.calendar_integration_id)}>

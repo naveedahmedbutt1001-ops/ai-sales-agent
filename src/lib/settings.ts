@@ -17,6 +17,8 @@ export type AppSettings = {
   global_emergency_stop: boolean;
   /** Your own address: invited to every meeting for every business. */
   meeting_owner_email: string | null;
+  /** Mailbox that sends meeting invites for every business. */
+  invite_sender_integration_id: string | null;
 };
 
 export async function getSettings(): Promise<AppSettings> {

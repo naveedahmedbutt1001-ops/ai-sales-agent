@@ -1,6 +1,7 @@
 import { requireOwner } from "@/lib/auth";
 import { db } from "@/lib/supabase/admin";
 import { getSettings } from "@/lib/settings";
+import { SENDER_PROVIDERS } from "@/lib/senders";
 import { listBusinesses } from "@/lib/business-context";
 import { PageHeader, Notice, Stat } from "@/components/ui/misc";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +21,10 @@ const AGENT_LABELS: Record<string, string> = {
 
 export default async function SettingsPage() {
   const owner = await requireOwner();
-  const [s, businesses] = await Promise.all([getSettings(), listBusinesses(true)]);
+  const [s, businesses, senders] = await Promise.all([
+    getSettings(), listBusinesses(true),
+    db().from("integrations").select("id, account_email, status").in("provider", [...SENDER_PROVIDERS]).order("account_email").then((r) => r.data ?? []),
+  ]);
   const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
   const runs = (await db().from("agent_runs").select("agent, model, cost_usd, input_tokens, output_tokens, cache_read_tokens, status").gte("created_at", monthStart).limit(10000)).data ?? [];
   const spent = runs.reduce((a, r) => a + Number(r.cost_usd), 0);
@@ -75,6 +79,12 @@ export default async function SettingsPage() {
                 <Field label="Reuse crawled pages for (days)"><Input name="crawl_cache_days" type="number" min={1} defaultValue={s.crawl_cache_days} /></Field>
                 <Field label="Default time zone"><Input name="default_timezone" defaultValue={s.default_timezone} /></Field>
               </div>
+              <Field label="Mailbox that sends meeting invites" hint="Used for every business. Only approved mailboxes can be chosen.">
+                <NativeSelect name="invite_sender_integration_id" defaultValue={s.invite_sender_integration_id ?? ""} className="max-w-sm">
+                  <option value="">Each business&apos;s own sending mailbox</option>
+                  {senders.map((x) => <option key={x.id} value={x.id} disabled={x.status !== "active"}>{x.account_email}{x.status !== "active" ? ` (${String(x.status).replace(/_/g, " ")})` : ""}</option>)}
+                </NativeSelect>
+              </Field>
               <Field label="Your meeting email" hint="Invited to every meeting for every business, so it lands in your own calendar (e.g. your Outlook address).">
                 <Input name="meeting_owner_email" type="email" placeholder="you@company.com" defaultValue={s.meeting_owner_email ?? ""} className="max-w-sm" />
               </Field>

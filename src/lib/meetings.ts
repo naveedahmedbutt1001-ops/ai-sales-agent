@@ -11,9 +11,9 @@ import { getSettings } from "@/lib/settings";
 
 type Biz = { id: string; name: string; timezone: string; booking_mode: string; availability: unknown; calendar_integration_id: string | null; default_sender_integration_id: string | null; meeting_invitees: string[] | null; sender_name: string | null };
 
-/** Meetings that already hold a time (booked, or approved and being sent), across all businesses: you attend them all. */
-async function takenTimes(from: Date, to: Date) {
-  const r = await db().from("meetings").select("start_at, end_at, status, approved_at").neq("status", "cancelled").lt("start_at", to.toISOString()).gt("end_at", from.toISOString());
+/** This business's meetings that already hold a time (booked, or approved and being sent). */
+async function takenTimes(businessId: string, from: Date, to: Date) {
+  const r = await db().from("meetings").select("start_at, end_at, status, approved_at").eq("business_id", businessId).neq("status", "cancelled").lt("start_at", to.toISOString()).gt("end_at", from.toISOString());
   return (r.data ?? []).filter((m) => m.status === "booked" || m.approved_at).map((m) => ({ start: m.start_at as string, end: m.end_at as string }));
 }
 
@@ -23,13 +23,18 @@ export async function slotsForBusiness(businessId: string, max = 8): Promise<{ s
   const now = new Date();
   const a = normalizeAvailability(b.availability);
   const horizon = new Date(now.getTime() + a.horizon_days * 86400_000);
-  const taken = await takenTimes(now, horizon);
+  const taken = await takenTimes(businessId, now, horizon);
   if (b.booking_mode === "calendar") {
     if (!b.calendar_integration_id) return { slots: [], note: "This business is set to use a connected calendar, but none is chosen. Pick one on the business's Profile, or switch it to available hours.", timeZone: b.timezone, mode: b.booking_mode };
     const busy = await freeBusy(b.calendar_integration_id, now, horizon, b.timezone);
     return { slots: suggestSlots({ busy: [...busy, ...taken], from: now, days: a.horizon_days, timeZone: b.timezone, durationMinutes: a.duration, max }), note: null, timeZone: b.timezone, mode: b.booking_mode };
   }
   return { slots: availableSlots({ availability: a, timeZone: b.timezone, from: now, taken, max }), note: null, timeZone: b.timezone, mode: b.booking_mode };
+}
+
+/** The mailbox that sends invites: the one chosen in Settings for all businesses, else the business's own sender. */
+export async function inviteSenderFor(businessSender: string | null) {
+  return (await getSettings()).invite_sender_integration_id ?? businessSender;
 }
 
 /** Who gets the invite: the lead, the business's own people, and you. */
@@ -44,8 +49,8 @@ export async function inviteRecipients(businessId: string, attendee: string) {
 export async function emailInvite(meetingId: string, method: "REQUEST" | "CANCEL") {
   const m = must(await db().from("meetings").select("*").eq("id", meetingId).single(), "meeting");
   const b = must(await db().from("businesses").select("id, name, sender_name, default_sender_integration_id").eq("id", m.business_id).single(), "business") as Biz;
-  const senderId = (m.sender_integration_id as string | null) ?? b.default_sender_integration_id;
-  if (!senderId) throw new Error(`Choose a default sending mailbox for ${b.name} (business Profile) so the invite can be emailed.`);
+  const senderId = (m.sender_integration_id as string | null) ?? (await inviteSenderFor(b.default_sender_integration_id));
+  if (!senderId) throw new Error("Choose the mailbox that sends meeting invites in Settings, so the invite can be emailed.");
   const sender = must(await db().from("integrations").select("id, provider, status, account_email").eq("id", senderId).single(), "sender");
   if (sender.status !== "active") throw new Error(`The sending mailbox ${sender.account_email} is not active.`);
   const { to, cc } = await inviteRecipients(m.business_id, m.attendee_email);
